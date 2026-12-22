@@ -1,0 +1,29 @@
+# Mantém o Supabase do Fator RP acordado.
+# No plano grátis, o projeto é pausado depois de ~7 dias sem uso. Este robô faz uma consulta leve ao banco
+# a cada 3 dias (às 9h17 de Brasília), o que conta como atividade. Também dá para rodar na mão:
+# aba Actions -> "Manter Supabase ativo" -> Run workflow.
+name: Manter Supabase ativo
+
+on:
+  schedule:
+    - cron: '17 12 */3 * *'   # 12:17 UTC = 9:17 em Brasília, a cada 3 dias
+  workflow_dispatch:
+
+jobs:
+  cutucar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta leve ao banco
+        env:
+          URL: https://uqiiztzdkjyewhdikabd.supabase.co
+          CHAVE: sb_publishable_diSzJqF0E4FLIALaI5UQLg_JUGJehS3   # a mesma chave pública que está no js/rede.js
+        run: |
+          codigo=$(curl -s -o resposta.txt -w '%{http_code}' \
+            "$URL/rest/v1/config_jogo?select=id&limit=1" \
+            -H "apikey: $CHAVE" -H "Authorization: Bearer $CHAVE" -H "x-fator: fr-7c41e9a2")
+          echo "Resposta do Supabase: HTTP $codigo"
+          cat resposta.txt; echo
+          if [ "$codigo" -ge 500 ] || [ "$codigo" = "000" ]; then
+            echo "::error::O Supabase não respondeu (pode estar pausado). Abra o painel e clique em Restore."
+            exit 1
+          fi
