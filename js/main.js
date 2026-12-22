@@ -15037,6 +15037,7 @@ const LINHAS = [
     paradas: [[54, 945, '🚌 Mini Rodoviária de Porto Sul', 'l'], [600, 945, 'Base Naval', 'l'], [1050, 975, 'Morro do Porto · Entrada'], [1050, 1020, 'Morro do Porto · Meio'], [1005, 1045, 'Morro do Porto · Parte Alta'], [960, 990, 'Morro do Porto · Baixada'], [0, 999, 'Porto Sul · Centro']] },
 ];
 const V_ONIBUS = 10, ESPERA_PONTO = 6, FOLGA_FILA = 25;
+const INTERVALO_ONIBUS = 2;   // 23c: 2 = ônibus com a metade da frequência (1 = como era)
 // caminho de direção (faixa da direita, curvas arredondadas) de uma linha: da plataforma, pela cidade, de volta à fila e à plataforma
 function montarCaminho(L) {
   const lado = 2.6, f = L.faixa, R = L.rua;
@@ -15168,8 +15169,22 @@ function tabelaLinha(L) {
   let t = 0, sAnt = 0; L.tab = []; L.warp = [];
   for (const p of L.pontos) { const chega = t + distEfetiva(L, sAnt, p.s) / V_ONIBUS + 2; L.tab.push({ chega, sai: chega + ESPERA_PONTO }); t = chega + ESPERA_PONTO; sAnt = p.s; }
   L.R = t + distEfetiva(L, sAnt, L.sFila) / V_ONIBUS + 2;           // volta inteira até a fila
+  if (L.k0 !== undefined) { L.k = L.k0; L.terminal = L.term0 || undefined; }   // 23c: refaz a partir da frota original
   L.H = L.circular ? (L.R + (L.terminal || 0)) / L.k : (L.R + FOLGA_FILA) / (L.k - 1);   // intervalo entre saídas (circular: roda sem parar; com terminal, espera lá)
   L.C = L.circular ? L.R + (L.terminal || 0) : L.k * L.H;                  // ciclo de cada ônibus
+  // 23c: metade das saídas (o dobro do intervalo) com menos ônibus na frota de cada linha: o que sobra de tempo
+  // vira espera no terminal (circulares com terminal e linhas da rodoviária). Igual para todos os jogadores.
+  if (INTERVALO_ONIBUS !== 1) {
+    if (L.k0 === undefined) { L.k0 = L.k; L.term0 = L.terminal || 0; }
+    const H = L.H * INTERVALO_ONIBUS;
+    if (L.circular) {
+      const k = Math.max(1, Math.ceil((L.R + L.term0) / H - 1e-6)), W = k * H - L.R;
+      if (!L.term0 && W < 1) { L.k = k; L.H = L.R / k; L.C = L.R; }   // sem terminal: continua rodando sem parar
+      else { L.k = k; L.H = H; L.C = k * H; L.terminal = Math.max(L.term0, W); L.C = L.R + L.terminal; L.H = L.C / k; }
+    } else {
+      L.k = Math.max(1, Math.ceil((L.R + FOLGA_FILA) / H - 1e-6)); L.H = H; L.C = L.k * H;
+    }
+  }
 }
 for (const L of LINHAS) if (BAIA_LINHA[L.id] !== undefined) L.baiaMega = BAIAS[BAIA_LINHA[L.id]];
 for (const L of LINHAS) { montarCaminho(L); montarParadasLinha(L); }
