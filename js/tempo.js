@@ -146,7 +146,7 @@ let tScan = 0, neveAtual = 0;
 // alvoNeve: 0..1 (vem do clima: o quanto o chão já está coberto)
 export function atualizar(dt, { cam, molhado, noite, alvoNeve, dentro, qualidade }) {
   if (!ctx) return;
-  if ((tScan -= dt) <= 0) { tScan = 2.5; prepararCena(); }   // veículos e coisas que entraram depois
+  if ((tScan -= dt) <= 0) { tScan = alvoNeve > 0 || neveAtual > 0.005 ? 3 : 20; prepararCena(); }   // 23b: sem neve, só a cada 20 s (percorria a cidade toda a cada 2,5 s)
   neveAtual += (alvoNeve - neveAtual) * Math.min(1, dt * (alvoNeve > neveAtual ? 0.6 : 0.25));
   UNEVE.value = dentro ? 0 : neveAtual < 0.005 ? 0 : neveAtual;   // dentro de casa o chão não tem neve
   const comReflexo = !dentro && molhado > 0.06 && /^(alto|ultra)$/.test(qualidade);

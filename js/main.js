@@ -549,6 +549,7 @@ function aquecerShaders() {
 // 20c: a tela de carregamento só some quando o jogo já está fluido. Depois de baixar tudo, o jogo roda por baixo dela:
 // compila os gráficos de uma vez, sobe as texturas e espera ~20 quadros seguidos sem travar (no máximo 10 s, para
 // nunca prender um celular fraco). Antes ela sumia logo e o jogo engasgava nos primeiros segundos.
+let filaOnibusAq = null;
 let revelarJogo; const jogoRevelado = new Promise((ok) => { revelarJogo = ok; });
 let preparando = false;
 function prepararAntesDeMostrar() {
@@ -561,7 +562,11 @@ function prepararAntesDeMostrar() {
   const passo = (agora) => {
     const dt = agora - ult; ult = agora;
     for (let k = 0; k < 6; k++) aquecerQuadro();   // texturas: várias por quadro enquanto ninguém vê
-    bons = !compilando && !filaAquecer.length && dt < 45 ? bons + 1 : 0;
+    // 23b: monta uma vez cada ônibus da frota (lanterna desenhada, luzes) ainda na tela de carregamento: antes isso
+    // acontecia na rua, na primeira vez que cada modelo aparecia, e dava um engasgo
+    if (filaOnibusAq === null) filaOnibusAq = Object.keys(civico.LANT_PADRAO).filter((k) => civico.CARROS[k] && modelos[k]);
+    if (filaOnibusAq.length) { const k = filaOnibusAq.shift(); try { civico.modeloCarro(k, '#ffffff'); } catch { /* nada */ } }
+    bons = !compilando && !filaAquecer.length && !filaOnibusAq.length && dt < 45 ? bons + 1 : 0;
     const p = Math.min(99, 90 + Math.round((performance.now() - t0) / 1000) + Math.round(bons / 2));
     $('progresso').style.width = p + '%'; $('progressoTxt').textContent = p + '%';
     if (bons >= 20 || performance.now() - t0 > 10000) mostrarJogo(); else requestAnimationFrame(passo);
@@ -1580,6 +1585,12 @@ function obterRoboBase() {
   if (!roboBase) roboBase = carregarGLB('assets/robos/Rusty_Scout_Bot.glb').then((g) => { g.scene.updateMatrixWorld(true); return g; }).catch(() => null);
   return roboBase;
 }
+// 23b: adapta uma lista de animações devolvendo o controle ao navegador entre uma e outra (sem travar o quadro)
+async function adaptarAos(lista, cenaR, cenaN) {
+  const out = [];
+  for (const c of lista) { out.push(adaptarClipe(c, cenaR, cenaN)); await new Promise((ok) => setTimeout(ok, 0)); }
+  return out;
+}
 function ossosPorNome(cena) { const m = new Map(); cena.traverse((o) => { if (o.name.startsWith('mixamorig')) m.set(o.name, o); }); return m; }
 function adaptarClipe(clip, cenaR, cenaN) {
   cenaN.updateMatrixWorld(true);
@@ -1678,29 +1689,34 @@ async function criarAvatar(pasta, id) {
   }
   const modelo = SkeletonUtils.clone(gltf.scene);
   if (pasta === 'personagens') padronizarTamanho(modelo, gltf, id);
+  // 23b: as animações de um personagem novo são adaptadas uma por quadro (antes eram todas de uma vez e o jogo
+  // engasgava quando aparecia alguém com skin nova); dois do mesmo modelo ao mesmo tempo esperam a mesma adaptação
   if (!gltf.userData.clipes) {
+    gltf.userData.clipesP ||= (async () => {
     let anims = gltf.animations;
     const robo = pasta === 'personagens' ? await obterRoboBase() : null;
     // personagem novo (só esqueleto, do Meshy/Mixamo): as animações vêm do arquivo base; tiro e pegar, do robô
     const bases = pasta === 'personagens' && !gltf.animations.some((a) => a.name === 'idle') ? await obterBasesAnimacoes() : null;
     if (bases?.length) {
       try {
-        const daBase = bases.flatMap((b) => b.animations.map((c) => adaptarClipe(c, b.scene, gltf.scene))), tem = new Set(daBase.map((c) => c.name));
-        const doRobo = robo ? robo.animations.filter((c) => DO_ROBO.includes(c.name) && !tem.has(c.name)).map((c) => adaptarClipe(c, robo.scene, gltf.scene)) : [];
+        const daBase = []; for (const b of bases) daBase.push(...(await adaptarAos(b.animations, b.scene, gltf.scene))); const tem = new Set(daBase.map((c) => c.name));
+        const doRobo = robo ? await adaptarAos(robo.animations.filter((c) => DO_ROBO.includes(c.name) && !tem.has(c.name)), robo.scene, gltf.scene) : [];
         // animações de sentado do próprio arquivo (fardas da Marinha e do Paraquedista): ficam como sentado_0, sentado_1...
         const sentados = gltf.animations.filter((a) => /sit/i.test(a.name)).map((a, k) => { const c = a.clone(); c.name = 'sentado_' + k; return c; });
         anims = [...daBase, ...doRobo, ...sentados];
       } catch (e) { console.warn('não adaptou as animações da base:', id, e); }
     } else if (robo) {
       try {
-        const novos = robo.animations.filter((c) => DO_ROBO.includes(c.name)).map((c) => adaptarClipe(c, robo.scene, gltf.scene));
+        const novos = await adaptarAos(robo.animations.filter((c) => DO_ROBO.includes(c.name)), robo.scene, gltf.scene);
         anims = [...gltf.animations.filter((a) => !DO_ROBO.includes(a.name)), ...novos];
         // personagens antigos também ganham as animações novas (rendido, algemado, carregar caixa, arremessar)
-        const extras = (await obterBasesAnimacoes()).flatMap((b) => b.animations.filter((c) => DA_BASE_PARA_TODOS.includes(c.name)).map((c) => adaptarClipe(c, b.scene, gltf.scene)));
+        const extras = []; for (const b of await obterBasesAnimacoes()) extras.push(...(await adaptarAos(b.animations.filter((c) => DA_BASE_PARA_TODOS.includes(c.name)), b.scene, gltf.scene)));
         anims = [...anims.filter((a) => !DA_BASE_PARA_TODOS.includes(a.name)), ...extras];
       } catch (e) { console.warn('não adaptou as animações:', id, e); }
     }
-    if (!gltf.userData.clipes) gltf.userData.clipes = prepararClipes(anims);
+    return prepararClipes(anims);
+    })();
+    gltf.userData.clipes = await gltf.userData.clipesP;
   }
   const av = new Avatar(modelo, gltf.userData.clipes); av.gltf = gltf; av.personagemId = id; return av;
 }
@@ -4477,7 +4493,7 @@ async function iniciarJogo(perfil) {
   if (jogador.pos.x > 1500) jogador.pos.set(contratante.x + 6, 0, contratante.z + 6);
   jogador.pena = perfil.pena_seg || 0;
   jogador.fome = typeof perfil.fome === 'number' ? perfil.fome : 100;
-  for (const ms of [4000, 15000, 40000]) setTimeout(aquecerShaders, ms);
+  setTimeout(aquecerShaders, 4000);   // 23b: só uma vez (as de 15 s e 40 s percorriam a cidade inteira e davam um engasgo cada)
   if (jogador.pena > 0 && cadeia) { const c = posCela(); jogador.pos.set(c.x, 0, c.z); jogador.dentroCasa = 'carceragem'; jogador.saidaSala = { x: cadeia.x + 4.5, z: cadeia.z }; }
   resolverColisao(jogador.pos, jogador.raio);
   jogador.pos.y = alturaChao(jogador.pos.x, jogador.pos.z);

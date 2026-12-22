@@ -1845,6 +1845,14 @@ Sem SQL. Mudam `js/main.js`, `js/mundo.js` e `index.html`.
 - **Oficinas autorizadas (18h + SQL 110)**:
   - Duas oficinas de NPC com cobertura, balcão e placa, laranja no mapa (`montarOficinas`): **Oficina do Zé** em Vila Serra (preço base, o carro fica 2 min na oficina e some do mapa) e **Garagem Premium** no quarteirão ao lado da Concessionária (30% mais cara, na hora). Para usar, o jogador estaciona o carro na vaga embaixo da cobertura e toca em 🔧 Oficina no balcão.
   - **Serviços** (`oficina_servico`, pago da carteira): pintura em 10 cores (2.000); motor 1, 2 e 3 com +10, +20 e +30% de velocidade máxima (8.000, 20.000, 45.000; `max` no `entrarCarro`); blindagem leve (30.000). O carro blindado aguenta a primeira explosão de tanque e gasta a blindagem; refazer custa a metade. Para arrombar, são 3 golpes no vidro. A janela 🚗 Veículos mostra o motor, a blindagem e se o carro está na oficina.
+## 23b
+- Menos engasgos (medido quadro a quadro: o pior quadro caiu de ~150 ms para ~65 ms no computador de teste):
+  - Ônibus: as luzes e a lanterna desenhada de cada modelo da frota são montadas na tela de carregamento; antes, na primeira vez que cada modelo (ou cor) aparecia na rua, o jogo fazia centenas de raios na lataria e travava. As medidas da lataria agora valem para todas as cores do mesmo modelo.
+  - Personagem com skin nova: as animações são adaptadas uma por quadro (antes todas de uma vez).
+  - O aquecimento de shaders roda só uma vez no começo (os de 15 s e 40 s percorriam a cidade toda).
+  - Luzes dos veículos: o farol e o giroflex de cada veículo ficam guardados (antes eram procurados na árvore do modelo a cada quadro).
+  - Neve: a busca por materiais novos só roda a cada 20 s quando não está nevando (antes a cada 2,5 s).
+
 ## 23a
 - **Economia das fábricas (SQL 160a, 160b, 160c e 160d, nessa ordem)**:
   - **Estoque da cidade**: a tabela `mercado` guarda quantas caixas a cidade tem de cada produto. A transportadora entrega → a cidade paga a fábrica e a caixa entra no estoque (1 caixa = 1 unidade). A loja só vende o que tem; zerado aparece "Em falta: aguardando entrega das fábricas". Os moradores consomem um pouco por hora (`atualizar_cidade`, calculado ao abrir/comprar). Estoque inicial semeado.

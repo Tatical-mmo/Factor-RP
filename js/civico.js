@@ -1798,12 +1798,15 @@ function fachosFarol(L, lamps, e, grande, moto) {
     f.position.set(p.x * 1.1, chao, e.max.z + 0.9 + comp / 2); f.rotation.y = Math.PI; f.renderOrder = 3; L.add(f);
   }
 }
+const _zLata = new Map();
 function lampadasMedidas(g, tipo, e, L, w) {
   const T = LAMPADAS[tipo]; if (!T) return false;
   const sp = (mat, x, y, z, t, pai = L, nome = '') => { const s = new THREE.Sprite(mat); s.position.set(x, y, z); s.scale.set(t, t, t); s.name = nome; pai.add(s); return s; };
   const lados = (x) => (x === 0 ? [0] : [x, -x]);
   // na quina arredondada o raio entra fundo e a luz ficava escondida atrás da lataria: no máximo 20 cm para dentro
-  const zf = (x, y) => Math.max(zLataria(g, x, y, 1, e) ?? e.max.z + 0.05, e.max.z - 0.2), zt = (x, y) => Math.min(zLataria(g, x, y, -1, e) ?? e.min.z - 0.05, e.min.z + 0.2);
+  // 23b: a profundidade da lataria só depende do modelo: medida uma vez (antes cada cor nova de ônibus refazia os raios e travava)
+  const mz = (x, y, lado) => { const k = `${tipo}|${g.userData.glb || ''}|${x}|${y}|${lado}`; if (!g.userData.glb) return zLataria(g, x, y, lado, e); if (!_zLata.has(k)) _zLata.set(k, zLataria(g, x, y, lado, e)); return _zLata.get(k); };
+  const zf = (x, y) => Math.max(mz(x, y, 1) ?? e.max.z + 0.05, e.max.z - 0.2), zt = (x, y) => Math.min(mz(x, y, -1) ?? e.min.z - 0.05, e.min.z + 0.2);
   const [fx, fy, fs] = T.f, [tx, ty, tw, th] = T.t, tt = Math.min(Math.max(tw, th), 0.3);
   const nT = th > 0.35 ? Math.ceil(th / 0.28) : 1, ysT = Array.from({ length: nT }, (_, i) => (nT === 1 ? ty : ty - th / 2 + th * (i + 0.5) / nT));   // lanterna alta (ônibus): várias, empilhadas
   for (const x of lados(fx)) sp(M.farol, x, fy, zf(x, fy), fs * 2.6);
@@ -1830,6 +1833,7 @@ function lampadasMedidas(g, tipo, e, L, w) {
 function adicionarLuzes(g, tipo, chave = null) {
   texturas();
   if (g.getObjectByName('luzes')) return g;
+  if (!chave && g.userData.glb) chave = `${tipo}|${g.userData.glb}`;   // 23b: medidas do modelo valem para todas as cores (antes media de novo a cada cor)
   let e = chave && extremos.get(chave); if (!e) { e = medir(g); if (!e) return g; if (chave) extremos.set(chave, e); }
   const aereo = /^(aviao_|helicoptero)/.test(tipo), heli = /^helicoptero/.test(tipo);
   const L = new THREE.Group(); L.name = 'luzes'; L.visible = false; L.userData = { aereo, heli, comp: e.max.z - e.min.z };
@@ -1935,7 +1939,7 @@ export function pontosDeLuz(fn) {
     for (const s of L.children) if (s.isSprite && (s.material === M.farol || s.material === M.lanterna)) { const f = s.material === M.farol; s.getWorldPosition(_pl); fn(_pl.x, _pl.y, _pl.z, f ? 0 : 1, f ? _fw.x : -_fw.x, f ? _fw.z : -_fw.z); }
   }
 }
-const _luzesMapa = new WeakMap();
+const _luzesMapa = new WeakMap(), _giroDe = new WeakMap();
 function _luzesDe(o) { let L = _luzesMapa.get(o); if (L === undefined) { L = o.getObjectByName('luzes') || null; _luzesMapa.set(o, L); } return L; }
 export function atualizarLuzesVeiculos(dt, noite, chao, cena) {
   let melhor = null; reMin = Infinity;
@@ -1946,7 +1950,7 @@ export function atualizarLuzesVeiculos(dt, noite, chao, cena) {
   M.feixe.opacity = 0.6 * noite; M.poca.opacity = noite; M.cone.opacity = 0.03 + 0.16 * noite;   // 22z: o facho no ar só aparece mesmo no escuro
   const gi = (tLuz * 2.2) % 1; M.laranjaA.opacity = gi < 0.5 ? 1 : 0.08; M.laranjaB.opacity = gi < 0.5 ? 0.08 : 1;
   for (const o of comLuz) {
-    const L = o.getObjectByName('luzes');
+    const L = _luzesDe(o);   // 23b: guardado (antes procurava na árvore do veículo a cada quadro)
     if (!o.parent || !L) { if (L) L.visible = false; if (o.userData.pocaLuz) o.userData.pocaLuz.visible = false; comLuz.delete(o); continue; }
     o.getWorldPosition(_f);
     const u = o.userData, ult = u.ultLuz;
@@ -1956,7 +1960,8 @@ export function atualizarLuzesVeiculos(dt, noite, chao, cena) {
     const ligado = o.visible && (u.farolManual ? !!u.farolOn : (noite > 0.25 && tLuz < (u.ativoAte || 0)) || !!u.farolOn);   // 22p: farol ligado na mão (ou deixado aceso) vale de dia também
     L.visible = ligado; u.luzesAcesas = ligado;   // 22x: a lateral do ônibus fica acesa fixa junto com o farol
     if (u.lantDes) acenderLantDes(o, u, ligado || u.lantTeste?.ligado);
-    const G = o.getObjectByName('giroflex'); if (G) G.visible = o.visible && (tLuz < (u.ativoAte || 0) || !!u.giroflex);
+    let G = _giroDe.get(o); if (G === undefined) { G = o.getObjectByName('giroflex') || null; _giroDe.set(o, G); }
+    if (G) G.visible = o.visible && (tLuz < (u.ativoAte || 0) || !!u.giroflex);
     if (!L.userData.aereo) continue;
     // farol de pouso (avião, perto do chão) / holofote (helicóptero, no ar): mancha de luz no chão
     const alt = _f.y - chao(_f.x, _f.z);
